@@ -20,4 +20,5 @@ node_modules/
 .vscode/
 
 # Ngrok
-ngrok.yml
+ngrok.ymlArchive.zip
+*.zip

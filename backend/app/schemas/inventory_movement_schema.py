@@ -6,8 +6,11 @@ from datetime import datetime
 class InventoryMovementResponse(BaseModel):
     id: UUID
     product_id: UUID
+    warehouse_id: UUID | None = None
     change_quantity: int
     movement_type: str
+    reference_type: str | None = None
+    reference_id: str | None = None
     note: str | None = None
     created_at: datetime
 

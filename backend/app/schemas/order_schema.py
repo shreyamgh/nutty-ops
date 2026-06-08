@@ -11,6 +11,7 @@ class OrderItemCreate(BaseModel):
 
 class OrderCreate(BaseModel):
     retailer_id: UUID
+    warehouse_id: UUID
     items: list[OrderItemCreate]
     status: str = "pending"
     payment_status: str = "pending"
