@@ -1,5 +1,11 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.models.purchase_order import PurchaseOrder
+from app.models.purchase_order_item import PurchaseOrderItem
+from app.models.goods_receipt import GoodsReceipt
+from app.models.goods_receipt_item import GoodsReceiptItem
+from app.models.bom import BillOfMaterials
+from app.models.bom_item import BillOfMaterialsItem
 
 from app.database.db import engine, Base
 
@@ -19,6 +25,9 @@ from app.models.sales_rep import SalesRep
 from app.models.retail_visit import RetailVisit
 from app.routes.retail_analytics_routes import router as retail_analytics_router
 from app.routes.manufacturing_analytics_routes import router as manufacturing_analytics_router
+from app.models.notification import Notification
+from app.routes import supplier_routes
+from app.models.supplier import Supplier
 
 from app.routes.product_routes import router as product_router
 from app.routes.retailer_routes import router as retailer_router
@@ -36,6 +45,19 @@ from app.routes.order_batch_routes import (
 )
 from app.routes.sales_rep_routes import router as sales_rep_router
 from app.routes.retail_visit_routes import router as retail_visit_router
+from app.routes import notifications
+from app.routes.purchase_order_routes import (
+    router as purchase_order_router,
+)
+
+from app.routes.goods_receipt_routes import (
+    router as goods_receipt_router,
+)
+from app.routes.bom_routes import router as bom_router
+from app.routes.smart_manufacturing_routes import (
+    router as smart_manufacturing_router,
+)
+
 
 
 
@@ -67,6 +89,12 @@ app.include_router(sales_rep_router)
 app.include_router(retail_visit_router)
 app.include_router(retail_analytics_router)
 app.include_router(manufacturing_analytics_router)
+app.include_router(notifications.router)
+app.include_router(supplier_routes.router)
+app.include_router(purchase_order_router)
+app.include_router(goods_receipt_router)
+app.include_router(bom_router)
+app.include_router(smart_manufacturing_router)
 
 @app.get("/")
 def home():
