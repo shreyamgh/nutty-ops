@@ -6,8 +6,13 @@ from app.models.goods_receipt import GoodsReceipt
 from app.models.goods_receipt_item import GoodsReceiptItem
 from app.models.bom import BillOfMaterials
 from app.models.bom_item import BillOfMaterialsItem
+from app.models.customer_ledger import CustomerLedger
+from app.models.customer_payment import CustomerPayment
 
 from app.database.db import engine, Base
+
+from app.models.customer_ledger import CustomerLedger
+from app.models.customer_payment import CustomerPayment
 
 from app.models.product import Product
 from app.models.retailer import Retailer
@@ -58,6 +63,10 @@ from app.routes.smart_manufacturing_routes import (
     router as smart_manufacturing_router,
 )
 
+from app.routes.customer_receivable_routes import (
+    router as customer_receivable_router,
+)
+
 
 
 
@@ -95,6 +104,7 @@ app.include_router(purchase_order_router)
 app.include_router(goods_receipt_router)
 app.include_router(bom_router)
 app.include_router(smart_manufacturing_router)
+app.include_router(customer_receivable_router)
 
 @app.get("/")
 def home():

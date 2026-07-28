@@ -1,0 +1,17 @@
+class InventoryBatchStatus:
+    ACTIVE = "ACTIVE"
+    INACTIVE = "INACTIVE"
+    EXPIRED = "EXPIRED"
+
+
+class InventoryMovementType:
+    INWARD = "INWARD"
+    OUTWARD = "OUTWARD"
+    ADJUSTMENT = "ADJUSTMENT"
+
+
+class InventoryReferenceType:
+    SALES_ORDER = "SALES_ORDER"
+    PURCHASE_ORDER = "PURCHASE_ORDER"
+    PRODUCTION = "PRODUCTION"
+    MANUAL_ADJUSTMENT = "MANUAL_ADJUSTMENT"

@@ -19,6 +19,15 @@ from app.services.inventory_service import InventoryService
 from app.models.inventory_batch import InventoryBatch
 from app.models.order_batch_allocation import OrderBatchAllocation
 
+from app.core.constants.inventory import (
+    InventoryBatchStatus,
+    InventoryMovementType,
+    InventoryReferenceType,
+)
+from app.core.constants.order_status import OrderStatus
+from app.services.finance.receivables_service import (
+    ReceivablesService,
+)
 
 MONEY_PRECISION = Decimal("0.01")
 
@@ -301,8 +310,8 @@ class OrderService:
         )
 
         if order.status not in {
-            "reserved",
-            "partially_dispatched",
+            OrderStatus.RESERVED,
+            OrderStatus.PARTIALLY_DISPATCHED,
         }:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -403,7 +412,10 @@ class OrderService:
                         ),
                     )
 
-                if inventory_batch.status != "ACTIVE":
+                if (
+                    inventory_batch.status
+                    != InventoryBatchStatus.ACTIVE
+                ):
                     raise HTTPException(
                         status_code=status.HTTP_409_CONFLICT,
                         detail=(
@@ -465,8 +477,8 @@ class OrderService:
                     change_quantity=-Decimal(
                         str(dispatch_item.quantity)
                     ),
-                    movement_type="OUTWARD",
-                    reference_type="SALES_ORDER",
+                    movement_type=InventoryMovementType.OUTWARD,
+                    reference_type=InventoryReferenceType.SALES_ORDER,
                     reference_id=str(order.id),
                     note=(
                         f"Dispatched sales order "
@@ -511,11 +523,19 @@ class OrderService:
             )
 
             if fully_dispatched:
-                order.status = "completed"
+                order.status = OrderStatus.COMPLETED
+                ReceivablesService.record_sale(
+                    db=db,
+                    order=order,
+                )
+
             elif any_dispatched:
-                order.status = "partially_dispatched"
+                order.status = (
+                OrderStatus.PARTIALLY_DISPATCHED
+                )
             else:
-                order.status = "reserved"
+                 order.status = OrderStatus.RESERVED
+
 
             db.commit()
 
