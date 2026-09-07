@@ -6,12 +6,31 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.constants.journal_sources import (
+    JournalSourceType,
+)
+from app.core.constants.payables import (
+    SupplierLedgerEntryType,
+)
+from app.core.constants.posting_accounts import (
+    PostingAccounts,
+)
 from app.models.goods_receipt import GoodsReceipt
 from app.models.goods_receipt_item import GoodsReceiptItem
 from app.models.purchase_order import PurchaseOrder
 from app.models.purchase_order_item import PurchaseOrderItem
 from app.models.supplier import Supplier
+from app.models.supplier_ledger import (
+    SupplierLedger,
+)
 from app.schemas.goods_receipt_schema import GoodsReceiptCreate
+from app.schemas.journal_schema import (
+    JournalEntryCreate,
+    JournalLineCreate,
+)
+from app.services.finance.journal_posting_service import (
+    JournalPostingService,
+)
 from app.services.inventory_service import InventoryService
 from app.services.notification_service import (
     create_goods_receipt_notification,
@@ -319,15 +338,61 @@ class GoodsReceiptService:
             receipt_total = money(receipt_total)
             goods_receipt.total_amount = receipt_total
 
-            supplier.outstanding_balance = money(
+            current_balance = money(
                 Decimal(
                     str(
                         supplier.outstanding_balance
                         or Decimal("0.00")
                     )
                 )
-                + receipt_total
+            )            
+
+            new_balance = money(
+                current_balance + receipt_total
             )
+
+            supplier.outstanding_balance = new_balance 
+
+            ledger_entry = SupplierLedger(
+                supplier_id=supplier.id,
+                purchase_order_id=purchase_order.id,
+                goods_receipt_id=goods_receipt.id,
+                entry_type=SupplierLedgerEntryType.PURCHASE,
+                amount=receipt_total,
+                balance_after=new_balance,
+                remarks=(
+                    f"Purchase liability created for "
+                    f"GRN {payload.grn_number}"
+                ),
+            )
+            db.add(ledger_entry)
+            db.flush()
+
+            # Post to General Ledger: Dr 1200 Inventory / Cr 2000 Accounts Payable
+            if receipt_total > Decimal("0.00"):
+                posting_service = JournalPostingService(db)
+                posting_service.post(
+                    JournalEntryCreate(
+                        entry_date=payload.receipt_date,
+                        source_type=JournalSourceType.GOODS_RECEIPT,
+                        source_id=goods_receipt.id,
+                        description=f"Purchase liability for GRN {payload.grn_number}",
+                        lines=[
+                            JournalLineCreate(
+                                account_code=PostingAccounts.INVENTORY,
+                                debit_amount=receipt_total,
+                                credit_amount=Decimal("0.00"),
+                                narration=f"Inventory inward for GRN {payload.grn_number}",
+                            ),
+                            JournalLineCreate(
+                                account_code=PostingAccounts.ACCOUNTS_PAYABLE,
+                                debit_amount=Decimal("0.00"),
+                                credit_amount=receipt_total,
+                                narration=f"Payable to {supplier.business_name}",
+                            ),
+                        ],
+                    )
+                )
 
             fully_received = all(
                 int(

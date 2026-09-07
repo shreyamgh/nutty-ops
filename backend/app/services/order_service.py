@@ -29,6 +29,10 @@ from app.services.finance.receivables_service import (
     ReceivablesService,
 )
 
+from app.services.finance.inventory_costing_service import (
+    InventoryCostingService,
+)
+
 MONEY_PRECISION = Decimal("0.01")
 
 
@@ -523,11 +527,15 @@ class OrderService:
             )
 
             if fully_dispatched:
-                order.status = OrderStatus.COMPLETED
-                ReceivablesService.record_sale(
-                    db=db,
-                    order=order,
-                )
+             order.status = OrderStatus.COMPLETED
+             ReceivablesService.record_sale(
+                 db=db,
+                 order=order,
+             )
+             InventoryCostingService.record_order_cogs(
+                 db=db,
+                 order=order,
+             )
 
             elif any_dispatched:
                 order.status = (

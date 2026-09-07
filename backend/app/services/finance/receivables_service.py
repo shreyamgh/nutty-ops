@@ -1,21 +1,29 @@
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.constants.finance import CustomerLedgerEntryType
+from app.core.constants.journal_sources import JournalSourceType
+from app.core.constants.payment_status import PaymentStatus
+from app.core.constants.posting_accounts import PostingAccounts
 from app.models.customer_ledger import CustomerLedger
+from app.models.customer_payment import CustomerPayment
 from app.models.order import Order
 from app.models.retailer import Retailer
-
-from sqlalchemy import func
-from sqlalchemy.exc import IntegrityError
-
-from app.core.constants.payment_status import PaymentStatus
-from app.models.customer_payment import CustomerPayment
 from app.schemas.customer_receivable_schema import (
     CustomerPaymentCreate,
+)
+from app.schemas.journal_schema import (
+    JournalEntryCreate,
+    JournalLineCreate,
+)
+from app.services.finance.journal_posting_service import (
+    JournalPostingService,
 )
 
 
@@ -59,19 +67,6 @@ class ReceivablesService:
                 ),
             )
 
-        existing_entry = (
-            db.query(CustomerLedger)
-            .filter(
-                CustomerLedger.order_id == order.id,
-                CustomerLedger.entry_type
-                == CustomerLedgerEntryType.SALE,
-            )
-            .first()
-        )
-
-        if existing_entry is not None:
-            return existing_entry
-
         retailer = (
             db.query(Retailer)
             .filter(Retailer.id == order.retailer_id)
@@ -82,8 +77,66 @@ class ReceivablesService:
         if retailer is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Retailer linked to sales order was not found",
+                detail=(
+                    "Retailer linked to sales order was not found"
+                ),
             )
+
+        existing_entry = (
+            db.query(CustomerLedger)
+            .filter(
+                CustomerLedger.order_id == order.id,
+                CustomerLedger.entry_type
+                == CustomerLedgerEntryType.SALE,
+            )
+            .first()
+        )
+
+        posting_service = JournalPostingService(db)
+
+        # Resolve transaction date from order timestamp or fallback to current UTC date
+        sale_date = (
+            order.created_at.date()
+            if getattr(order, "created_at", None) is not None
+            else datetime.now(timezone.utc).date()
+        )
+
+        narration_text = (
+            f"Receivable from {retailer.business_name}"
+            if retailer.business_name
+            else f"Receivable for order {order.order_number}"
+        )
+
+        if existing_entry is not None:
+            # Subledger entry already exists; ensure the GL entry is also posted
+            existing_journal = posting_service._find_existing_source_entry(
+                source_type=JournalSourceType.SALES_ORDER,
+                source_id=order.id,
+            )
+            if existing_journal is None:
+                posting_service.post(
+                    JournalEntryCreate(
+                        entry_date=sale_date,
+                        source_type=JournalSourceType.SALES_ORDER,
+                        source_id=order.id,
+                        description=f"Sales recognition for order {order.order_number}",
+                        lines=[
+                            JournalLineCreate(
+                                account_code=PostingAccounts.ACCOUNTS_RECEIVABLE,
+                                debit_amount=sale_amount,
+                                credit_amount=Decimal("0.00"),
+                                narration=narration_text,
+                            ),
+                            JournalLineCreate(
+                                account_code=PostingAccounts.SALES_REVENUE,
+                                debit_amount=Decimal("0.00"),
+                                credit_amount=sale_amount,
+                                narration=f"Sales revenue for order {order.order_number}",
+                            ),
+                        ],
+                    )
+                )
+            return existing_entry
 
         current_balance = money(
             retailer.outstanding_balance or 0
@@ -109,6 +162,30 @@ class ReceivablesService:
 
         db.add(ledger_entry)
         db.flush()
+
+        # Post to General Ledger: Dr 1100 Accounts Receivable / Cr 4000 Sales Revenue
+        posting_service.post(
+            JournalEntryCreate(
+                entry_date=sale_date,
+                source_type=JournalSourceType.SALES_ORDER,
+                source_id=order.id,
+                description=f"Sales recognition for order {order.order_number}",
+                lines=[
+                    JournalLineCreate(
+                        account_code=PostingAccounts.ACCOUNTS_RECEIVABLE,
+                        debit_amount=sale_amount,
+                        credit_amount=Decimal("0.00"),
+                        narration=narration_text,
+                    ),
+                    JournalLineCreate(
+                        account_code=PostingAccounts.SALES_REVENUE,
+                        debit_amount=Decimal("0.00"),
+                        credit_amount=sale_amount,
+                        narration=f"Sales revenue for order {order.order_number}",
+                    ),
+                ],
+            )
+        )
 
         return ledger_entry
 
@@ -167,8 +244,8 @@ class ReceivablesService:
         Record a customer payment atomically.
 
         The operation creates a payment record, creates a signed
-        ledger entry, reduces retailer outstanding, and updates the
-        linked order payment status when an order is supplied.
+        ledger entry, reduces retailer outstanding, updates the
+        linked order payment status, and posts the accounting entry.
         """
 
         payment_amount = money(payload.amount)
@@ -290,6 +367,25 @@ class ReceivablesService:
             db.add(payment)
             db.flush()
 
+            # Resolve the payment timestamp for the journal entry
+            # date. received_at is populated by a database
+            # server_default, so the ORM instance may not hold the
+            # value until it is refreshed; fall back to the current
+            # UTC time if it is still unavailable.
+            received_at = payment.received_at
+
+            if received_at is None:
+                db.refresh(
+                    payment,
+                    attribute_names=["received_at"],
+                )
+                received_at = payment.received_at
+
+            if received_at is None:
+                received_at = datetime.now(timezone.utc)
+
+            entry_date = received_at.date()
+
             ledger_entry = CustomerLedger(
                 retailer_id=retailer.id,
                 order_id=(
@@ -298,9 +394,7 @@ class ReceivablesService:
                     else None
                 ),
                 payment_id=payment.id,
-                entry_type=(
-                    CustomerLedgerEntryType.PAYMENT
-                ),
+                entry_type=CustomerLedgerEntryType.PAYMENT,
                 amount=-payment_amount,
                 balance_after=new_balance,
                 remarks=(
@@ -337,6 +431,44 @@ class ReceivablesService:
                     )
 
                 order_payment_status = order.payment_status
+
+            # Post the accounting entry (Dr Bank / Cr Accounts
+            # Receivable). post() only flushes; the single commit
+            # below makes the payment, ledger entry, retailer
+            # outstanding update, order payment status, journal entry
+            # and journal lines one atomic transaction.
+            posting_service = JournalPostingService(db)
+
+            posting_service.post(
+                JournalEntryCreate(
+                    entry_date=entry_date,
+                    source_type=(
+                        JournalSourceType.CUSTOMER_PAYMENT
+                    ),
+                    source_id=payment.id,
+                    description=(
+                        "Customer payment "
+                        f"{payment.reference_number or payment.id}"
+                    ),
+                    lines=[
+                        JournalLineCreate(
+                            account_code=PostingAccounts.BANK,
+                            debit_amount=payment.amount,
+                            credit_amount=Decimal("0.00"),
+                            narration="Bank receipt",
+                        ),
+                        JournalLineCreate(
+                            account_code=(
+                                PostingAccounts
+                                .ACCOUNTS_RECEIVABLE
+                            ),
+                            debit_amount=Decimal("0.00"),
+                            credit_amount=payment.amount,
+                            narration="Customer payment",
+                        ),
+                    ],
+                )
+            )
 
             db.commit()
 

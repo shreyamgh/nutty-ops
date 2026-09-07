@@ -2,6 +2,7 @@ import uuid
 from sqlalchemy import Column, String, Numeric, DateTime
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
+from sqlalchemy.orm import relationship
 
 from app.database.db import Base
 
@@ -20,9 +21,24 @@ class Supplier(Base):
     city = Column(String, nullable=True)
     gst_number = Column(String, nullable=True)
 
-    outstanding_balance = Column(Numeric(10, 2), default=0)
+    outstanding_balance = Column(
+        Numeric(14, 2),
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
 
     created_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
+    )
+
+    payments = relationship(
+    "SupplierPayment",
+    back_populates="supplier",
+    )
+
+    ledger_entries = relationship(
+    "SupplierLedger",
+    back_populates="supplier",
     )

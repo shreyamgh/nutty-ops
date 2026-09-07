@@ -1,39 +1,15 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
-from app.models.purchase_order import PurchaseOrder
-from app.models.purchase_order_item import PurchaseOrderItem
-from app.models.goods_receipt import GoodsReceipt
-from app.models.goods_receipt_item import GoodsReceiptItem
-from app.models.bom import BillOfMaterials
-from app.models.bom_item import BillOfMaterialsItem
-from app.models.customer_ledger import CustomerLedger
-from app.models.customer_payment import CustomerPayment
 
 from app.database.db import engine, Base
 
-from app.models.customer_ledger import CustomerLedger
-from app.models.customer_payment import CustomerPayment
+# Import models to ensure all mappers are configured
+import app.models
+import pkgutil, importlib
+for m in pkgutil.iter_modules(app.models.__path__):
+    importlib.import_module(f"app.models.{m.name}")
 
-from app.models.product import Product
-from app.models.retailer import Retailer
-from app.models.order import Order
-from app.models.order_item import OrderItem
-from app.models.inventory_movement import InventoryMovement
-from app.models.user import User
-from app.models.warehouse import Warehouse
-from app.models.inventory import Inventory
-from app.models.production_batch import ProductionBatch
-from app.models.production_batch_material import ProductionBatchMaterial
-from app.models.inventory_batch import InventoryBatch
-from app.models.order_batch_allocation import OrderBatchAllocation
-from app.models.sales_rep import SalesRep
-from app.models.retail_visit import RetailVisit
-from app.routes.retail_analytics_routes import router as retail_analytics_router
-from app.routes.manufacturing_analytics_routes import router as manufacturing_analytics_router
-from app.models.notification import Notification
-from app.routes import supplier_routes
-from app.models.supplier import Supplier
-
+# Import Routers
 from app.routes.product_routes import router as product_router
 from app.routes.retailer_routes import router as retailer_router
 from app.routes.order_routes import router as order_router
@@ -45,34 +21,29 @@ from app.routes.warehouse_routes import router as warehouse_router
 from app.routes.inventory_routes import router as inventory_router
 from app.routes.production_routes import router as production_router
 from app.routes.inventory_batch_routes import router as inventory_batch_router
-from app.routes.order_batch_routes import (
-    router as order_batch_router
-)
+from app.routes.order_batch_routes import router as order_batch_router
 from app.routes.sales_rep_routes import router as sales_rep_router
 from app.routes.retail_visit_routes import router as retail_visit_router
+from app.routes.retail_analytics_routes import router as retail_analytics_router
+from app.routes.manufacturing_analytics_routes import router as manufacturing_analytics_router
 from app.routes import notifications
-from app.routes.purchase_order_routes import (
-    router as purchase_order_router,
-)
-
-from app.routes.goods_receipt_routes import (
-    router as goods_receipt_router,
-)
+from app.routes import supplier_routes
+from app.routes.purchase_order_routes import router as purchase_order_router
+from app.routes.goods_receipt_routes import router as goods_receipt_router
 from app.routes.bom_routes import router as bom_router
-from app.routes.smart_manufacturing_routes import (
-    router as smart_manufacturing_router,
-)
-
-from app.routes.customer_receivable_routes import (
-    router as customer_receivable_router,
-)
-
-
-
+from app.routes.smart_manufacturing_routes import router as smart_manufacturing_router
+from app.routes.customer_receivable_routes import router as customer_receivable_router
+from app.routes.supplier_payable_routes import router as supplier_payable_router
+from app.routes.journal_routes import router as journal_router
+from app.routes.financial_report_routes import router as financial_report_router
+from app.routes.farmer_routes import router as farmer_router
+from app.routes.shg_routes import router as shg_router
+from app.routes.quality_routes import router as quality_router
+from app.routes.mcp_routes import router as mcp_router
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Nutty Ops API")
+app = FastAPI(title="Nutty Ops API — Enterprise & MCP Backend")
 
 app.add_middleware(
     CORSMiddleware,
@@ -82,6 +53,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Core ERP Routers
 app.include_router(product_router)
 app.include_router(retailer_router)
 app.include_router(order_router)
@@ -105,9 +77,22 @@ app.include_router(goods_receipt_router)
 app.include_router(bom_router)
 app.include_router(smart_manufacturing_router)
 app.include_router(customer_receivable_router)
+app.include_router(supplier_payable_router)
+app.include_router(journal_router)
+app.include_router(financial_report_router)
+
+# Social & Traceability Routers
+app.include_router(farmer_router)
+app.include_router(shg_router)
+app.include_router(quality_router)
+
+# Model Context Protocol (MCP) & AI Copilot Router
+app.include_router(mcp_router)
+
 
 @app.get("/")
 def home():
     return {
-        "message": "Nutty Ops API Running"
+        "message": "Nutty Ops Enterprise API Running",
+        "mcp_support": "Model Context Protocol 2024-11-05 enabled at /mcp",
     }
