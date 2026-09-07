@@ -10,6 +10,7 @@ import json
 import sys
 from typing import Any, Dict
 
+import app.models  # Ensures all SQLAlchemy models and relationships are registered
 from app.mcp.tools import MCP_TOOLS, execute_tool, DecimalEncoder
 
 SERVER_NAME = "nutty-ops-mcp"

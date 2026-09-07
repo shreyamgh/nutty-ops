@@ -1,7 +1,9 @@
-from app.models.customer_ledger import CustomerLedger
-from app.models.customer_payment import CustomerPayment
-from app.models.supplier_ledger import SupplierLedger
-from app.models.supplier_payment import SupplierPayment
-from app.models.chart_of_account import ChartOfAccount
-from app.models.journal_entry import JournalEntry
-from app.models.journal_entry_line import JournalEntryLine
+import importlib
+import os
+import pkgutil
+
+# Dynamically import all model files in this directory to ensure all SQLAlchemy relationships resolve
+_models_dir = os.path.dirname(__file__)
+for _, _module_name, _ in pkgutil.iter_modules([_models_dir]):
+    if not _module_name.startswith("__"):
+        importlib.import_module(f"app.models.{_module_name}")

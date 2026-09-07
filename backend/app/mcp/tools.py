@@ -17,6 +17,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+import app.models  # Ensures all SQLAlchemy models and relationships are registered
 from app.database.db import SessionLocal
 from app.models.inventory import Inventory
 from app.models.order import Order
